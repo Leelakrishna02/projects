@@ -1,0 +1,27 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+
+# Credentials (VERY IMPORTANT)
+*.json
+*.pem
+*.key
+
+# Ansible
+*.retry
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+
+# Node
+node_modules/

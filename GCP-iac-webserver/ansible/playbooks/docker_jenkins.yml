@@ -1,0 +1,92 @@
+- name: Install Docker and Jenkins
+  hosts: webservers
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Ensure old Jenkins sources list file is absent
+      ansible.builtin.file:
+        path: /etc/apt/sources.list.d/jenkins.list
+        state: absent
+
+    - name: Remove any remaining Jenkins apt source lines/files
+      ansible.builtin.shell: |
+        # remove lines referencing pkg.jenkins.io from main sources and any files under sources.list.d
+        grep -Il "pkg.jenkins.io" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sed -i '/pkg.jenkins.io/d' || true
+        # remove any leftover jenkins list files
+        rm -f /etc/apt/sources.list.d/jenkins* 2>/dev/null || true
+      args:
+        warn: false
+      ignore_errors: true
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install pre-requisite packages
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - software-properties-common
+        state: present
+
+    - name: Add Docker GPG key
+      ansible.builtin.apt_key:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        state: present
+
+    - name: Add Docker apt repository
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+
+    - name: Install Docker packages
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+        state: latest
+
+    - name: Ensure docker service started and enabled
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add Jenkins GPG key
+      ansible.builtin.apt_key:
+        url: https://pkg.jenkins.io/debian-stable/jenkins.io.key
+        state: present
+      ignore_errors: yes
+
+    - name: Add Jenkins apt repository
+      ansible.builtin.apt_repository:
+        repo: "deb [trusted=yes] https://pkg.jenkins.io/debian-stable binary/"
+        state: present
+        filename: jenkins
+
+    - name: Update apt cache after adding Jenkins repo
+      ansible.builtin.apt:
+        update_cache: yes
+        cache_valid_time: 0
+
+    - name: Install OpenJDK and Jenkins
+      ansible.builtin.apt:
+        name:
+          - openjdk-11-jdk
+          - jenkins
+        state: latest
+
+    - name: Ensure jenkins service started and enabled
+      ansible.builtin.service:
+        name: jenkins
+        state: started
+        enabled: yes

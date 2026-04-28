@@ -1,0 +1,59 @@
+pipeline {
+  agent any
+
+  environment {
+    TF_DIR = "terraform"
+    ANSIBLE_DIR = "ansible"
+    INVENTORY = "inventory.ini"
+  }
+
+  stages {
+
+    stage('Checkout') {
+      steps {
+        git branch: 'main', url: 'https://github.com/your-repo/devops-project.git'
+      }
+    }
+
+    stage('Terraform Init & Apply') {
+      steps {
+        dir("${TF_DIR}") {
+          sh '''
+          terraform init
+          terraform apply -auto-approve
+          '''
+        }
+      }
+    }
+
+    stage('Generate Ansible Inventory') {
+      steps {
+        script {
+          def ip = sh(
+            script: "terraform -chdir=${TF_DIR} output -raw server_ip",
+            returnStdout: true
+          ).trim()
+
+          writeFile file: "${ANSIBLE_DIR}/${INVENTORY}", text: """
+[app]
+${ip} ansible_user=ec2-user ansible_ssh_private_key_file=~/.ssh/id_rsa
+"""
+        }
+      }
+    }
+
+    stage('Deploy App using Ansible') {
+      steps {
+        dir("${ANSIBLE_DIR}") {
+          sh "ansible-playbook -i ${INVENTORY} playbook.yml"
+        }
+      }
+    }
+  }
+
+  post {
+    success {
+      echo "🚀 Deployment completed successfully"
+    }
+  }
+}

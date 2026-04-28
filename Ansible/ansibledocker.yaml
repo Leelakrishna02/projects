@@ -1,0 +1,26 @@
+---
+- name: Deploy Docker Container
+  hosts: localhost
+  connection: local
+  become: no
+  
+  tasks:
+    - name: Ensure Docker is installed
+      apt:
+        name: docker.io
+        state: present
+        update_cache: yes
+
+    - name: Start Docker service
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Pull and run a Docker container
+      docker_container:
+        name: my_container
+        image: nginx:latest
+        state: started
+        ports:
+          - "80:80"

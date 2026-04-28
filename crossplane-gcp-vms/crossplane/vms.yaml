@@ -1,0 +1,41 @@
+apiVersion: compute.gcp.upbound.io/v1beta1
+kind: Instance
+metadata:
+  name: crossplane-vm-1
+  labels:
+    environment: dev
+spec:
+  forProvider:
+    zone: us-central1-a
+    machineType: e2-micro
+    bootDisk:
+      - initializeParams:
+          - image: debian-cloud/debian-11
+    networkInterface:
+      - network: default
+        accessConfig:
+          - natIp: null 
+  providerConfigRef:
+    name: default
+
+---
+
+apiVersion: compute.gcp.upbound.io/v1beta1
+kind: Instance
+metadata:
+  name: crossplane-vm-2
+  labels:
+    environment: dev
+spec:
+  forProvider:
+    zone: us-central1-a
+    machineType: e2-micro
+    bootDisk:
+      - initializeParams:
+          - image: debian-cloud/debian-11
+    networkInterface:
+      - network: default
+        accessConfig:
+          - natIp: null 
+  providerConfigRef:
+    name: default

@@ -1,0 +1,91 @@
+name: Deployment Pipeline
+
+on:
+  push:
+    branches: [ main ]
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: us-central1
+  CLUSTER_NAME: project-services-cluster
+  FRONTEND_IMAGE: frontend
+  BACKEND_IMAGE: backend
+  ARTIFACT_REGISTRY_REPO: my-repo
+  HELM_CHART_NAME: my-app
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # Stage 1: Git Checkout
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      # Stage 2: Build and Push Docker Images
+      - name: Google Auth
+        uses: 'google-github-actions/auth@v1'
+        with:
+          credentials_json: '${{ secrets.GCP_SA_KEY }}'
+
+      - name: Set up Cloud SDK
+        uses: 'google-github-actions/setup-gcloud@v1'
+
+      - name: Configure Docker
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev
+
+      - name: Build and Push Frontend
+        run: |
+          docker build -t ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} ./frontend
+          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+
+      - name: Build and Push Backend
+        run: |
+          docker build -t ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.BACKEND_IMAGE }}:${{ github.sha }} ./backend
+          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+
+      # Stage 3: Update and Push Helm Chart
+      - name: Update Helm Chart
+        run: |
+          sed -i 's|repository:.*frontend|repository: '"${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.FRONTEND_IMAGE }}"'|' ./charts/my-app/values.yaml
+          sed -i 's|repository:.*backend|repository: '"${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.BACKEND_IMAGE }}"'|' ./charts/my-app/values.yaml
+          sed -i 's|tag:.*|tag: "${{ github.sha }}"|' ./charts/my-app/values.yaml
+
+      - name: Helm Registry Login
+        run: |
+          gcloud auth print-access-token | helm registry login -u oauth2access_token --password-stdin https://${{ env.REGION }}-docker.pkg.dev
+
+      - name: Push Helm Chart to Artifact Registry (OCI)
+        run: |
+          helm package ./charts/my-app
+          helm push ${{ env.HELM_CHART_NAME }}-0.1.0.tgz oci://${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}
+
+      # Stage 4: Terraform Check/Create GKE
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+
+      - name: Terraform Init
+        run: terraform init
+        working-directory: ./terraform
+
+      - name: Check GKE Cluster
+        id: check_cluster
+        run: |
+          if gcloud container clusters describe ${{ env.CLUSTER_NAME }} --region ${{ env.REGION }} > /dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Terraform Apply
+        if: steps.check_cluster.outputs.exists == 'false'
+        run: terraform apply -auto-approve -var="project_id=${{ env.PROJECT_ID }}"
+        working-directory: ./terraform
+
+      # Stage 5: Pull and Deploy Helm Chart
+      - name: Get GKE Credentials
+        run: gcloud container clusters get-credentials ${{ env.CLUSTER_NAME }} --region ${{ env.REGION }}
+
+      - name: Deploy Helm Chart
+        run: |
+          helm pull oci://${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REGISTRY_REPO }}/${{ env.HELM_CHART_NAME }} --version 0.1.0 --untar
+          helm upgrade --install my-app ./my-app
